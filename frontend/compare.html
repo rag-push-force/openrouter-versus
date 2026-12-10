@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenRouter Model &amp; Provider Comparison</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 2rem;
+      line-height: 1.5;
+      color: #1a1a1a;
+      background-color: #fafafa;
+    }
+    h2 { margin-top: 0; }
+    .row {
+      display: flex;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    input, select, button {
+      padding: 0.55rem 0.75rem;
+      font-size: 0.95rem;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      background: #fff;
+    }
+    button {
+      cursor: pointer;
+      background: #111;
+      color: #fff;
+      border: none;
+      font-weight: 500;
+    }
+    button:hover:not(:disabled) { background: #333; }
+    button:disabled { background: #999; cursor: not-allowed; }
+    .warning {
+      background: #fff8e6;
+      border: 1px solid #f0c36d;
+      color: #664d03;
+      padding: 0.7rem 1rem;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      margin-bottom: 1rem;
+      display: none;
+    }
+    .provider-picker {
+      background: #fff;
+      border: 1px solid #e1e4e8;
+      padding: 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      display: none;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+    .chips {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      margin-top: 0.75rem;
+    }
+    .chip {
+      background: #e8f0fe;
+      color: #1967d2;
+      padding: 0.35rem 0.7rem;
+      border-radius: 16px;
+      font-size: 0.85rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-weight: 500;
+    }
+    .chip button {
+      background: none;
+      color: #1967d2;
+      padding: 0;
+      font-size: 1.1rem;
+      line-height: 1;
+      font-weight: bold;
+    }
+    .chip button:hover { background: none; color: #0d47a1; }
+    #status { font-size: 0.92rem; color: #555; margin-bottom: 0.75rem; }
+    .table-wrap {
+      overflow-x: auto;
+      background: #fff;
+      border-radius: 8px;
+      border: 1px solid #ddd;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td {
+      border-bottom: 1px solid #e5e7eb;
+      border-right: 1px solid #e5e7eb;
+      padding: 0.65rem 0.75rem;
+      text-align: left;
+      white-space: nowrap;
+    }
+    th:last-child, td:last-child { border-right: none; }
+    th { background: #f3f4f6; font-weight: 600; color: #374151; }
+    tr:last-child td { border-bottom: none; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .params-cell {
+      white-space: normal;
+      min-width: 180px;
+      max-width: 280px;
+      font-size: 0.8rem;
+      color: #4b5563;
+    }
+    .remove-btn {
+      background: #fee2e2;
+      color: #b91c1c;
+      padding: 0.25rem 0.55rem;
+      font-size: 0.8rem;
+      border-radius: 4px;
+    }
+    .remove-btn:hover { background: #fecaca; }
+    .empty-msg {
+      padding: 1.5rem;
+      color: #666;
+      text-align: center;
+      background: #fff;
+      border: 1px dashed #ccc;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+
+  <h2>OpenRouter Model &amp; Provider Comparison</h2>
+
+  <div class="row">
+    <input type="password" id="apiKey" placeholder="OpenRouter API Key (Required for p50-p99)" size="36" />
+    <input type="text" id="modelSearch" placeholder="Search models (e.g. claude, llama, gpt-4o)..." size="34" />
+    <select id="modelSelect" style="max-width: 400px;">
+      <option value="">Loading models...</option>
+    </select>
+  </div>
+
+  <div id="authWarning" class="warning">
+    <strong>Latency data unavailable:</strong> OpenRouter returns <code>null</code> for <code>p50–p99</code> metrics unless a valid OpenRouter API key is entered above. Paste your key and re-select the model to load live latency.
+  </div>
+
+  <div id="providerPicker" class="provider-picker">
+    <div class="row" style="margin-bottom: 0;">
+      <strong>Add Providers (<span id="selectedCount">0</span>/5):</strong>
+      <input type="text" id="providerSearch" placeholder="Filter providers (e.g. Together, Fireworks)..." size="32" />
+      <select id="providerSelect">
+        <option value="">-- Choose a provider to add --</option>
+      </select>
+      <button id="addProviderBtn" type="button">Add to Compare</button>
+    </div>
+    <div id="selectedChips" class="chips"></div>
+  </div>
+
+  <div id="status"></div>
+  <div id="tableContainer"></div>
+  <script>
+    const BASE_URL = ["https:/", "openrouter.ai", "api", "v1"].join("/");
+
+    let allModels = [];
+    let currentEndpoints = [];
+    let selectedEndpoints = [];
+
+    const apiKeyInput = document.getElementById("apiKey");
+    const modelSearchInput = document.getElementById("modelSearch");
+    const modelSelect = document.getElementById("modelSelect");
+    const authWarning = document.getElementById("authWarning");
+
+    const providerPicker = document.getElementById("providerPicker");
+    const providerSearchInput = document.getElementById("providerSearch");
+    const providerSelect = document.getElementById("providerSelect");
+    const addProviderBtn = document.getElementById("addProviderBtn");
+    const selectedCountEl = document.getElementById("selectedCount");
+    const selectedChipsEl = document.getElementById("selectedChips");
+
+    const statusEl = document.getElementById("status");
+    const tableContainer = document.getElementById("tableContainer");
+
+    async function loadAllModels() {
+      try {
+        const res = await fetch(`${BASE_URL}/models?output_modalities=all`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        allModels = json.data || [];
+        renderModelDropdown("");
+      } catch (err) {
+        statusEl.textContent = `Error loading models: ${err.message}`;
+      }
+    }
+
+    function renderModelDropdown(query) {
+      const q = query.toLowerCase().trim();
+      const filtered = allModels.filter(
+        (m) => m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)
+      );
+
+      modelSelect.innerHTML = `<option value="">-- Select a Model (${filtered.length} found) --</option>`;
+      filtered.forEach((m) => {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = `${m.name} (${m.id})`;
+        modelSelect.appendChild(opt);
+      });
+    }
+
+    async function fetchModelEndpoints(modelId) {
+      if (!modelId) {
+        providerPicker.style.display = "none";
+        tableContainer.innerHTML = "";
+        statusEl.textContent = "";
+        return;
+      }
+
+      statusEl.textContent = `Fetching providers for ${modelId}...`;
+      providerPicker.style.display = "none";
+      tableContainer.innerHTML = "";
+      selectedEndpoints = [];
+      currentEndpoints = [];
+
+      const headers = {};
+      const key = apiKeyInput.value.trim();
+      if (key) headers["Authorization"] = `Bearer ${key}`;
+
+      try {
+        const res = await fetch(`${BASE_URL}/models/${modelId}/endpoints`, { headers });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        const rawEndpoints = json.data?.endpoints || [];
+
+        if (rawEndpoints.length === 0) {
+          statusEl.textContent = "No active providers found for this model.";
+          return;
+        }
+
+        currentEndpoints = rawEndpoints.map((ep, idx) => ({
+          ...ep,
+          _uid: `${ep.tag || ep.provider_name}-${ep.quantization || "default"}-${idx}`,
+          _label: `${ep.provider_name} (${ep.quantization || "default"})${ep.tag ? ` [${ep.tag}]` : ""}`
+        }));
+
+        const hasLatency = currentEndpoints.some((ep) => extractLatency(ep) !== null);
+        authWarning.style.display = hasLatency ? "none" : "block";
+
+        statusEl.textContent = `Found ${currentEndpoints.length} available provider(s). Select up to 5 to compare.`;
+        providerPicker.style.display = "block";
+        providerSearchInput.value = "";
+        renderProviderDropdown("");
+        updateSelectionUI();
+      } catch (err) {
+        statusEl.textContent = `Error fetching endpoints: ${err.message}`;
+      }
+    }
+
+    function renderProviderDropdown(query) {
+      const q = query.toLowerCase().trim();
+      const selectedIds = new Set(selectedEndpoints.map((e) => e._uid));
+
+      const filtered = currentEndpoints.filter(
+        (ep) => !selectedIds.has(ep._uid) && ep._label.toLowerCase().includes(q)
+      );
+
+      providerSelect.innerHTML = `<option value="">-- Choose provider (${filtered.length} available) --</option>`;
+      filtered.forEach((ep) => {
+        const opt = document.createElement("option");
+        opt.value = ep._uid;
+        opt.textContent = ep._label;
+        providerSelect.appendChild(opt);
+      });
+    }
+
+    function addProvider() {
+      const uid = providerSelect.value;
+      if (!uid || selectedEndpoints.length >= 5) return;
+
+      const ep = currentEndpoints.find((item) => item._uid === uid);
+      if (ep) {
+        selectedEndpoints.push(ep);
+        renderProviderDropdown(providerSearchInput.value);
+        updateSelectionUI();
+      }
+    }
+
+    function removeProvider(uid) {
+      selectedEndpoints = selectedEndpoints.filter((item) => item._uid !== uid);
+      renderProviderDropdown(providerSearchInput.value);
+      updateSelectionUI();
+    }
+
+    function updateSelectionUI() {
+      selectedCountEl.textContent = selectedEndpoints.length;
+      addProviderBtn.disabled = selectedEndpoints.length >= 5;
+
+      selectedChipsEl.innerHTML = "";
+      selectedEndpoints.forEach((ep) => {
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        chip.textContent = ep._label + " ";
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.title = "Remove";
+        btn.textContent = "×";
+        btn.addEventListener("click", () => removeProvider(ep._uid));
+
+        chip.appendChild(btn);
+        selectedChipsEl.appendChild(chip);
+      });
+
+      renderComparisonTable();
+    }
+
+    function extractLatency(ep) {
+      if (ep.latency_last_30m) return ep.latency_last_30m;
+      if (ep.perf_last_30m_by_workload) {
+        const first = Object.values(ep.perf_last_30m_by_workload)[0];
+        if (first && first.latency) return first.latency;
+      }
+      return null;
+    }
+
+    function extractThroughput(ep) {
+      if (ep.throughput_last_30m) return ep.throughput_last_30m;
+      if (ep.perf_last_30m_by_workload) {
+        const first = Object.values(ep.perf_last_30m_by_workload)[0];
+        if (first && first.throughput) return first.throughput;
+      }
+      return null;
+    }
+
+    function formatPrice(val) {
+      if (val == null || Number(val) === 0) return "Free";
+      return `$${(Number(val) * 1_000_000).toFixed(2)}`;
+    }
+
+    function fmtLatency(latObj, key) {
+      if (!latObj || latObj[key] == null) return "N/A";
+      const val = Number(latObj[key]);
+      return val >= 20 ? `${Math.round(val)} ms` : `${(val * 1000).toFixed(0)} ms`;
+    }
+
+    function fmtTps(tpsObj, key) {
+      if (!tpsObj || tpsObj[key] == null) return "N/A";
+      return `${Number(tpsObj[key]).toFixed(1)} t/s`;
+    }
+
+    function renderComparisonTable() {
+      tableContainer.innerHTML = "";
+
+      if (selectedEndpoints.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-msg";
+        empty.textContent = "Select up to 5 providers above to compare them side-by-side.";
+        tableContainer.appendChild(empty);
+        return;
+      }
+
+      const wrap = document.createElement("div");
+      wrap.className = "table-wrap";
+
+      const table = document.createElement("table");
+      const thead = document.createElement("thead");
+      const headerRow = document.createElement("tr");
+
+      const headers = [
+        "Provider", "Quant", "Context", "In / Out (1M)", "Uptime (30m)",
+        "TTFT p50", "TTFT p75", "TTFT p90", "TTFT p99",
+        "Speed p50", "Speed p99", "Supported Params", "Action"
+      ];
+
+      headers.forEach((text) => {
+        const th = document.createElement("th");
+        th.textContent = text;
+        headerRow.appendChild(th);
+      });
+      thead.appendChild(headerRow);
+      table.appendChild(thead);
+
+      const tbody = document.createElement("tbody");
+
+      selectedEndpoints.forEach((ep) => {
+        const tr = document.createElement("tr");
+        const lat = extractLatency(ep);
+        const tps = extractThroughput(ep);
+
+        const tdProv = document.createElement("td");
+        const strong = document.createElement("strong");
+        strong.textContent = ep.provider_name;
+        tdProv.appendChild(strong);
+        if (ep.tag) {
+          tdProv.appendChild(document.createElement("br"));
+          const small = document.createElement("small");
+          small.style.color = "#666";
+          small.textContent = ep.tag;
+          tdProv.appendChild(small);
+        }
+        tr.appendChild(tdProv);
+
+        const cells = [
+          { val: ep.quantization || "default", num: false },
+          { val: ep.context_length ? ep.context_length.toLocaleString() : "-", num: true },
+          { val: `${formatPrice(ep.pricing?.prompt)} / ${formatPrice(ep.pricing?.completion)}`, num: true },
+          { val: ep.uptime_last_30m != null ? `${ep.uptime_last_30m.toFixed(2)}%` : "N/A", num: true },
+          { val: fmtLatency(lat, "p50"), num: true },
+          { val: fmtLatency(lat, "p75"), num: true },
+          { val: fmtLatency(lat, "p90"), num: true },
+          { val: fmtLatency(lat, "p99"), num: true },
+          { val: fmtTps(tps, "p50"), num: true },
+          { val: fmtTps(tps, "p99"), num: true }
+        ];
+
+        cells.forEach((c) => {
+          const td = document.createElement("td");
+          if (c.num) td.className = "num";
+          td.textContent = c.val;
+          tr.appendChild(td);
+        });
+
+        const tdParams = document.createElement("td");
+        tdParams.className = "params-cell";
+        tdParams.textContent = (ep.supported_parameters || []).join(", ") || "-";
+        tr.appendChild(tdParams);
+
+        const tdAct = document.createElement("td");
+        const rmBtn = document.createElement("button");
+        rmBtn.type = "button";
+        rmBtn.className = "remove-btn";
+        rmBtn.textContent = "Remove";
+rmBtn.addEventListener("click", () => removeProvider(ep._uid));
+tdAct.appendChild(rmBtn);
+tr.appendChild(tdAct);
+tbody.appendChild(tr);
+});
+table.appendChild(tbody);
+wrap.appendChild(table);
+tableContainer.appendChild(wrap);
+}
+modelSearchInput.addEventListener("input", (e) => renderModelDropdown(e.target.value));
+modelSelect.addEventListener("change", (e) => fetchModelEndpoints(e.target.value));
+providerSearchInput.addEventListener("input", (e) => renderProviderDropdown(e.target.value));
+addProviderBtn.addEventListener("click", addProvider);
+apiKeyInput.addEventListener("change", () => {
+if (modelSelect.value) fetchModelEndpoints(modelSelect.value);
+});
+loadAllModels();
+</script>
+</body>
+</html>

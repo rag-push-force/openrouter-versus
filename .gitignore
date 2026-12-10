@@ -1,4 +1,4 @@
 .env
 *.toml
 *.lock
-.venv
+.venv.env

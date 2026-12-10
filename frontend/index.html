@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenRouter CostLens — Live Inference Cost Discovery</title>
+  <style>
+    :root {
+      --bg-primary: #0b0f19;
+      --bg-card: #131a2a;
+      --bg-input: #1b2438;
+      --border-color: #26324d;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent-blue: #3b82f6;
+      --accent-emerald: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-rose: #f43f5e;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-primary);
+      color: var(--text-main);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1rem 5%;
+      background-color: var(--bg-card);
+      border-bottom: 1px solid var(--border-color);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .logo {
+      font-weight: 700;
+      font-size: 1.2rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .logo span {
+      background: linear-gradient(135deg, var(--accent-blue), var(--accent-emerald));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .api-status {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-amber);
+    }
+
+    .status-dot.connected { background: var(--accent-emerald); }
+    .status-dot.error { background: var(--accent-rose); }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 3rem 1.5rem;
+    }
+
+    .hero {
+      text-align: center;
+      margin-bottom: 2.5rem;
+    }
+
+    .badge {
+      display: inline-block;
+      background: rgba(59, 130, 246, 0.15);
+      color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      padding: 0.25rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+    }
+
+    .hero h1 {
+      font-size: 2.35rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 0.75rem;
+    }
+
+    .hero p {
+      color: var(--text-muted);
+      max-width: 680px;
+      margin: 0 auto;
+      font-size: 1.05rem;
+    }
+
+    .selector-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 1.75rem;
+      margin-bottom: 2rem;
+    }
+
+    .selector-row { margin-bottom: 1.5rem; }
+
+    label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    select, input { width: 100%; }
+
+    select, input[type="text"] {
+      background-color: var(--bg-input);
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      outline: none;
+    }
+
+    .search-model-wrap {
+      display: grid;
+      grid-template-columns: 1fr 2fr;
+      gap: 0.75rem;
+    }
+
+    .vs-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 1.25rem;
+      align-items: end;
+    }
+
+    .vs-divider {
+      background: var(--bg-input);
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
+      font-weight: 800;
+      font-size: 0.85rem;
+      padding: 0.65rem 0.9rem;
+      border-radius: 8px;
+      text-align: center;
+    }
+
+    .tuner-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.5rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--border-color);
+      margin-top: 1.5rem;
+    }
+
+    .tuner-item span {
+      float: right;
+      color: var(--accent-blue);
+      font-weight: 700;
+    }
+
+    .verdict-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .percentile-tabs {
+      display: flex;
+      gap: 0.4rem;
+      background: var(--bg-card);
+      padding: 0.3rem;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+    }
+
+    .p-tab {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .p-tab.active {
+      background: var(--accent-blue);
+      color: #fff;
+    }
+
+    .verdict-cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 1.75rem;
+    }
+
+    .card.winner-glow {
+      border-color: var(--accent-emerald);
+    }
+
+    .card-tag {
+      font-size: 0.75rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      margin-bottom: 0.5rem;
+      display: inline-block;
+    }
+
+    .tag-amber { color: var(--accent-amber); }
+    .tag-emerald { color: var(--accent-emerald); }
+
+    .provider-title {
+      font-size: 1.6rem;
+      font-weight: 800;
+      margin-bottom: 0.25rem;
+    }
+
+    .price-metric {
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin-bottom: 0.75rem;
+    }
+
+    .price-metric small {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      font-weight: 400;
+    }
+
+    .insight-pill {
+      background: var(--bg-input);
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .preview-table-wrap {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      overflow-x: auto;
+      margin-bottom: 2rem;
+    }
+
+    .grid-table {
+      display: grid;
+      grid-template-columns: 0.8fr 1.6fr 1.6fr 1.3fr 1.3fr 1.2fr;
+      min-width: 780px;
+      font-size: 0.9rem;
+    }
+
+    .grid-cell {
+      padding: 0.9rem 1.1rem;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .grid-head {
+      background: rgba(27, 36, 56, 0.7);
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .highlight-cell { background: rgba(59, 130, 246, 0.08); }
+    .delta-pos { color: var(--accent-emerald); font-weight: 700; }
+    .delta-neg { color: var(--accent-rose); font-weight: 700; }
+
+    .notice-banner {
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: #fbbf24;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      margin-bottom: 1.5rem;
+      display: none;
+    }
+
+    @media (max-width: 768px) {
+      .search-model-wrap, .vs-grid, .tuner-grid, .verdict-cards {
+        grid-template-columns: 1fr;
+      }
+      .vs-divider { width: 60px; margin: 0 auto; }
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="logo">⚡ <span>OpenRouter CostLens</span></div>
+    <div class="api-status">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Connecting to OpenRouter API...</span>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section class="hero">
+      <div class="badge">LIVE OPENROUTER ENDPOINT TELEMETRY • P50–P99</div>
+      <h1>Find Which Inference Provider Is Actually Cheaper</h1>
+      <p>
+        Fetch real-time pricing, latency, and throughput endpoints from OpenRouter to calculate which competing provider delivers the lowest effective cost across P50, P75, P90, P95, and P99 percentiles.
+      </p>
+    </section>
+
+    <div class="notice-banner" id="telemetryNotice"></div>
+
+    <section class="selector-box">
+      <div class="selector-row">
+        <label for="modelSelect">1. Search & Select OpenRouter Model</label>
+        <div class="search-model-wrap">
+          <input type="text" id="modelFilter" placeholder="Filter models (e.g. llama, deepseek, claude)..." />
+          <select id="modelSelect">
+            <option value="">Loading live models from OpenRouter...</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="vs-grid">
+        <div>
+          <label for="providerASelect">2. Competitor A</label>
+          <select id="providerASelect">
+            <option value="">Select a model first...</option>
+          </select>
+        </div>
+        <div class="vs-divider">VS</div>
+        <div>
+          <label for="providerBSelect">3. Competitor B</label>
+          <select id="providerBSelect">
+            <option value="">Select a model first...</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="tuner-grid" id="tunerContainer"></div>
+    </section>
+
+    <div class="verdict-header">
+      <h2>Instant Cost Discovery Verdict</h2>
+      <div class="percentile-tabs" id="percentileTabs">
+        <button class="p-tab" data-p="p50">P50</button>
+        <button class="p-tab" data-p="p75">P75</button>
+        <button class="p-tab" data-p="p90">P90</button>
+        <button class="p-tab active" data-p="p95">P95</button>
+        <button class="p-tab" data-p="p99">P99</button>
+      </div>
+    </div>
+
+    <div class="verdict-cards">
+      <div class="card">
+        <span class="card-tag tag-amber">🏷️ Sticker Price Winner (On Paper)</span>
+        <div class="provider-title" id="stickerWinnerName">—</div>
+        <div class="price-metric" id="stickerWinnerPrice">$0.000 <small>/ 1M blended tokens</small></div>
+        <div class="insight-pill" id="stickerInsight">Waiting for endpoint telemetry...</div>
+      </div>
+
+    <div class="card winner-glow">
+        <span class="card-tag tag-emerald" id="realWinnerLabel">🏆 Real-World Winner (At P95 Load)</span>
+        <div class="provider-title" id="realWinnerName">—</div>
+        <div class="price-metric" id="realWinnerPrice">$0.000 <small>/ 1M effective tokens</small></div>
+        <div class="insight-pill" id="realInsight">Waiting for endpoint telemetry...</div>
+      </div>
+    </div>
+
+    <div class="preview-table-wrap">
+      <div class="grid-table" id="matrixGrid">
+        <div class="grid-cell grid-head">Percentile</div>
+        <div class="grid-cell grid-head">Latency (TTFT) &amp; % Diff</div>
+        <div class="grid-cell grid-head">Throughput &amp; % Diff</div>
+        <div class="grid-cell grid-head">Competitor A Effective / 1M</div>
+        <div class="grid-cell grid-head">Competitor B Effective / 1M</div>
+        <div class="grid-cell grid-head">Tier Winner</div>
+      </div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
